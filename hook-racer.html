@@ -1,0 +1,1456 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>钩锁赛车</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+        }
+        
+        #gameContainer {
+            position: relative;
+            border-radius: 12px;
+            box-shadow: 0 0 40px rgba(0, 255, 255, 0.3);
+            border: 3px solid #00d4ff;
+        }
+        
+        #gameCanvas {
+            display: block;
+            border-radius: 8px;
+            background: linear-gradient(180deg, #87CEEB 0%, #E0F6FF 100%);
+        }
+        
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            pointer-events: none;
+        }
+        
+        .stat-box {
+            background: rgba(0, 20, 40, 0.8);
+            padding: 10px 20px;
+            border-radius: 8px;
+            color: #00d4ff;
+            font-weight: bold;
+            border: 2px solid #00d4ff;
+            backdrop-filter: blur(5px);
+        }
+        
+        #controls {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 20, 40, 0.9);
+            padding: 15px 30px;
+            border-radius: 10px;
+            color: #fff;
+            text-align: center;
+            backdrop-filter: blur(5px);
+            border: 2px solid #00d4ff;
+        }
+        
+        #controls h3 {
+            color: #00d4ff;
+            margin-bottom: 10px;
+            font-size: 14px;
+        }
+        
+        #controls p {
+            font-size: 12px;
+            margin: 5px 0;
+            color: #aaa;
+        }
+        
+        #controls span {
+            color: #ffcc00;
+            font-weight: bold;
+        }
+        
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 20, 40, 0.95);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+            backdrop-filter: blur(10px);
+        }
+        
+        #overlay.hidden {
+            display: none;
+        }
+        
+        #overlay h1 {
+            font-size: 48px;
+            color: #00d4ff;
+            margin-bottom: 20px;
+            text-shadow: 0 0 20px #00d4ff;
+        }
+        
+        #overlay h2 {
+            font-size: 28px;
+            color: #ffcc00;
+            margin-bottom: 30px;
+        }
+        
+        #overlay p {
+            color: #aaa;
+            margin-bottom: 15px;
+            font-size: 14px;
+        }
+        
+        #startBtn, #restartBtn, #nextBtn {
+            background: linear-gradient(135deg, #00d4ff 0%, #0099cc 100%);
+            color: #001f3f;
+            border: none;
+            padding: 15px 50px;
+            font-size: 20px;
+            font-weight: bold;
+            border-radius: 30px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.5);
+            margin-top: 20px;
+        }
+        
+        #startBtn:hover, #restartBtn:hover, #nextBtn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 30px rgba(0, 212, 255, 0.8);
+        }
+        
+        #hookIndicator {
+            position: absolute;
+            top: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0, 20, 40, 0.8);
+            padding: 8px 20px;
+            border-radius: 20px;
+            color: #00ff88;
+            font-weight: bold;
+            border: 2px solid #00ff88;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        
+        #hookIndicator.active {
+            opacity: 1;
+            animation: pulse 0.5s infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { transform: translateX(-50%) scale(1); }
+            50% { transform: translateX(-50%) scale(1.05); }
+        }
+        
+        .key-hint {
+            display: inline-block;
+            background: #333;
+            color: #fff;
+            padding: 4px 10px;
+            border-radius: 4px;
+            margin: 0 3px;
+            font-family: monospace;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="1200" height="700"></canvas>
+        
+        <div id="ui">
+            <div class="stat-box">
+                关卡: <span id="levelDisplay">1</span> / 5
+            </div>
+            <div class="stat-box">
+                速度: <span id="speedDisplay">0</span> km/h
+            </div>
+        </div>
+        
+        <div id="hookIndicator">钩锁就绪</div>
+        
+        <div id="controls">
+            <h3>操作说明</h3>
+            <p><span class="key-hint">A/D</span> 或 <span class="key-hint">←/→</span> 左右移动</p>
+            <p><span class="key-hint">W</span> 或 <span class="key-hint">↑</span> 加速</p>
+            <p><span class="key-hint">空格键</span> 跳跃</p>
+            <p><span class="key-hint">鼠标点击</span> 发射钩锁</p>
+        </div>
+        
+        <div id="overlay">
+            <h1>🚗 钩锁赛车 🚗</h1>
+            <h2 id="levelTitle">第 1 关: 新手教程</h2>
+            <p>使用钩锁抓住空中的方块，悬荡滑行越过障碍！</p>
+            <p id="levelDesc">学习基本控制，到达终点线。</p>
+            <button id="startBtn">开始游戏</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const overlay = document.getElementById('overlay');
+        const startBtn = document.getElementById('startBtn');
+        const levelDisplay = document.getElementById('levelDisplay');
+        const speedDisplay = document.getElementById('speedDisplay');
+        const hookIndicator = document.getElementById('hookIndicator');
+        const levelTitle = document.getElementById('levelTitle');
+        const levelDesc = document.getElementById('levelDesc');
+
+        let gameState = 'menu';
+        let currentLevel = 1;
+        let camera = { x: 0, y: 0 };
+        let particles = [];
+
+        class Vector2 {
+            constructor(x = 0, y = 0) {
+                this.x = x;
+                this.y = y;
+            }
+            
+            add(v) {
+                return new Vector2(this.x + v.x, this.y + v.y);
+            }
+            
+            sub(v) {
+                return new Vector2(this.x - v.x, this.y - v.y);
+            }
+            
+            mul(s) {
+                return new Vector2(this.x * s, this.y * s);
+            }
+            
+            length() {
+                return Math.sqrt(this.x * this.x + this.y * this.y);
+            }
+            
+            normalize() {
+                const len = this.length();
+                if (len === 0) return new Vector2(0, 0);
+                return new Vector2(this.x / len, this.y / len);
+            }
+            
+            dot(v) {
+                return this.x * v.x + this.y * v.y;
+            }
+            
+            clone() {
+                return new Vector2(this.x, this.y);
+            }
+        }
+
+        class Car {
+            constructor(x, y) {
+                this.pos = new Vector2(x, y);
+                this.vel = new Vector2(0, 0);
+                this.acc = new Vector2(0, 0);
+                this.width = 60;
+                this.height = 30;
+                this.angle = 0;
+                this.grounded = false;
+                this.maxSpeed = 400;
+                this.acceleration = 300;
+                this.friction = 0.98;
+                this.airFriction = 0.995;
+                this.jumpForce = -500;
+                this.wheelRotation = 0;
+            }
+            
+            update(dt, keys) {
+                const moveForce = new Vector2(0, 0);
+                
+                if (this.grounded) {
+                    if (keys['KeyA'] || keys['ArrowLeft']) {
+                        moveForce.x -= this.acceleration;
+                    }
+                    if (keys['KeyD'] || keys['ArrowRight']) {
+                        moveForce.x += this.acceleration;
+                    }
+                    if (keys['KeyW'] || keys['ArrowUp']) {
+                        moveForce.x += this.acceleration * 0.5;
+                    }
+                }
+                
+                this.acc = moveForce;
+                this.vel = this.vel.add(this.acc.mul(dt));
+                
+                if (this.grounded) {
+                    this.vel.x *= this.friction;
+                } else {
+                    this.vel.x *= this.airFriction;
+                    if (keys['KeyA'] || keys['ArrowLeft']) {
+                        this.vel.x -= 100 * dt;
+                    }
+                    if (keys['KeyD'] || keys['ArrowRight']) {
+                        this.vel.x += 100 * dt;
+                    }
+                }
+                
+                if (this.vel.x > this.maxSpeed) this.vel.x = this.maxSpeed;
+                if (this.vel.x < -this.maxSpeed) this.vel.x = -this.maxSpeed;
+                
+                this.pos = this.pos.add(this.vel.mul(dt));
+                
+                this.wheelRotation += this.vel.x * dt * 0.01;
+                this.grounded = false;
+            }
+            
+            jump() {
+                if (this.grounded) {
+                    this.vel.y = this.jumpForce;
+                    this.grounded = false;
+                    for (let i = 0; i < 5; i++) {
+                        particles.push(new Particle(
+                            this.pos.x + (Math.random() - 0.5) * 40,
+                            this.pos.y + this.height / 2,
+                            (Math.random() - 0.5) * 100,
+                            Math.random() * -50,
+                            '#888'
+                        ));
+                    }
+                }
+            }
+            
+            draw(ctx) {
+                ctx.save();
+                ctx.translate(this.pos.x, this.pos.y);
+                ctx.rotate(this.angle);
+                
+                this.drawCarBody(ctx);
+                this.drawWheels(ctx);
+                this.drawHookLauncher(ctx);
+                
+                ctx.restore();
+            }
+            
+            drawCarBody(ctx) {
+                ctx.fillStyle = '#ff4444';
+                ctx.beginPath();
+                ctx.moveTo(-this.width/2 + 10, 0);
+                ctx.lineTo(-this.width/2 + 5, -this.height/2 + 5);
+                ctx.lineTo(-this.width/4, -this.height/2);
+                ctx.lineTo(this.width/4, -this.height/2);
+                ctx.lineTo(this.width/2 - 10, -this.height/2 + 8);
+                ctx.lineTo(this.width/2, 0);
+                ctx.closePath();
+                ctx.fill();
+                
+                ctx.fillStyle = '#cc3333';
+                ctx.beginPath();
+                ctx.moveTo(-this.width/4, -this.height/2);
+                ctx.lineTo(-this.width/6, -this.height/2 - 8);
+                ctx.lineTo(this.width/6, -this.height/2 - 8);
+                ctx.lineTo(this.width/4, -this.height/2);
+                ctx.closePath();
+                ctx.fill();
+                
+                ctx.fillStyle = '#87CEEB';
+                ctx.beginPath();
+                ctx.moveTo(-this.width/6 + 2, -this.height/2 - 6);
+                ctx.lineTo(this.width/6 - 2, -this.height/2 - 6);
+                ctx.lineTo(this.width/6 - 5, -this.height/2 + 2);
+                ctx.lineTo(-this.width/6 + 5, -this.height/2 + 2);
+                ctx.closePath();
+                ctx.fill();
+                
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+                ctx.beginPath();
+                ctx.moveTo(-this.width/5, -this.height/2 - 4);
+                ctx.lineTo(-this.width/10, -this.height/2 - 6);
+                ctx.lineTo(-this.width/10, -this.height/2 - 2);
+                ctx.closePath();
+                ctx.fill();
+                
+                ctx.fillStyle = '#ffdd00';
+                ctx.beginPath();
+                ctx.arc(-this.width/2 + 8, -this.height/4, 4, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.beginPath();
+                ctx.arc(-this.width/2 + 8, this.height/4, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            
+            drawWheels(ctx) {
+                const wheelRadius = 12;
+                const wheelPositions = [
+                    { x: -this.width/3, y: this.height/2 - wheelRadius/2 },
+                    { x: this.width/3, y: this.height/2 - wheelRadius/2 }
+                ];
+                
+                wheelPositions.forEach(pos => {
+                    ctx.save();
+                    ctx.translate(pos.x, pos.y);
+                    ctx.rotate(this.wheelRotation);
+                    
+                    ctx.fillStyle = '#333';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, wheelRadius, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    ctx.fillStyle = '#555';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, wheelRadius * 0.7, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    ctx.strokeStyle = '#888';
+                    ctx.lineWidth = 2;
+                    for (let i = 0; i < 6; i++) {
+                        const angle = (i / 6) * Math.PI * 2;
+                        ctx.beginPath();
+                        ctx.moveTo(0, 0);
+                        ctx.lineTo(Math.cos(angle) * wheelRadius * 0.5, Math.sin(angle) * wheelRadius * 0.5);
+                        ctx.stroke();
+                    }
+                    
+                    ctx.restore();
+                });
+            }
+            
+            drawHookLauncher(ctx) {
+                ctx.fillStyle = '#666';
+                ctx.fillRect(-8, -this.height/2 - 15, 16, 10);
+                ctx.fillStyle = '#888';
+                ctx.fillRect(-5, -this.height/2 - 20, 10, 8);
+            }
+            
+            getHookAttachPoint() {
+                return new Vector2(this.pos.x, this.pos.y - this.height/2 - 15);
+            }
+        }
+
+        class GrapplingHook {
+            constructor(car) {
+                this.car = car;
+                this.state = 'ready';
+                this.attachPoint = null;
+                this.ropeLength = 0;
+                this.maxRopeLength = 350;
+                this.shootSpeed = 1200;
+                this.hookPos = new Vector2(0, 0);
+                this.hookVel = new Vector2(0, 0);
+                this.swingAngle = 0;
+                this.swingVelocity = 0;
+                this.swingDamping = 0.995;
+                this.gravityScale = 1.5;
+            }
+            
+            shoot(targetX, targetY, hookPoints) {
+                if (this.state !== 'ready') return;
+                
+                const startPos = this.car.getHookAttachPoint();
+                const direction = new Vector2(targetX - startPos.x, targetY - startPos.y);
+                const len = direction.length();
+                
+                if (len === 0) return;
+                
+                const normalizedDir = direction.normalize();
+                
+                this.hookPos = startPos.clone();
+                this.hookVel = normalizedDir.mul(this.shootSpeed);
+                this.state = 'shooting';
+                
+                for (let i = 0; i < 3; i++) {
+                    particles.push(new Particle(
+                        startPos.x,
+                        startPos.y,
+                        (Math.random() - 0.5) * 50,
+                        (Math.random() - 0.5) * 50,
+                        '#00ffff'
+                    ));
+                }
+            }
+            
+            update(dt, hookPoints, gravity) {
+                if (this.state === 'shooting') {
+                    this.hookPos = this.hookPos.add(this.hookVel.mul(dt));
+                    
+                    const startPos = this.car.getHookAttachPoint();
+                    const currentLength = this.hookPos.sub(startPos).length();
+                    
+                    if (currentLength > this.maxRopeLength) {
+                        this.reset();
+                        return;
+                    }
+                    
+                    for (const point of hookPoints) {
+                        const dist = this.hookPos.sub(new Vector2(point.x, point.y)).length();
+                        if (dist < point.radius + 15) {
+                            this.attachPoint = new Vector2(point.x, point.y);
+                            this.ropeLength = this.car.pos.sub(this.attachPoint).length();
+                            this.state = 'attached';
+                            
+                            const toCar = this.car.pos.sub(this.attachPoint);
+                            this.swingAngle = Math.atan2(toCar.x, -toCar.y);
+                            
+                            const velDir = this.car.vel.normalize();
+                            const tangentDir = new Vector2(Math.cos(this.swingAngle), Math.sin(this.swingAngle));
+                            const dotProduct = this.car.vel.dot(tangentDir);
+                            this.swingVelocity = dotProduct / this.ropeLength;
+                            
+                            for (let i = 0; i < 8; i++) {
+                                particles.push(new Particle(
+                                    point.x,
+                                    point.y,
+                                    (Math.random() - 0.5) * 100,
+                                    (Math.random() - 0.5) * 100,
+                                    '#00ff88'
+                                ));
+                            }
+                            return;
+                        }
+                    }
+                } else if (this.state === 'attached') {
+                    const g = gravity * this.gravityScale;
+                    
+                    this.swingVelocity += (g / this.ropeLength) * Math.sin(this.swingAngle) * dt;
+                    this.swingVelocity *= this.swingDamping;
+                    
+                    this.swingAngle += this.swingVelocity * dt;
+                    
+                    const newCarPos = new Vector2(
+                        this.attachPoint.x + Math.sin(this.swingAngle) * this.ropeLength,
+                        this.attachPoint.y + Math.cos(this.swingAngle) * this.ropeLength
+                    );
+                    
+                    const oldCarPos = this.car.pos.clone();
+                    this.car.pos = newCarPos;
+                    
+                    const tangentVelocity = this.swingVelocity * this.ropeLength;
+                    this.car.vel = new Vector2(
+                        Math.cos(this.swingAngle) * tangentVelocity,
+                        -Math.sin(this.swingAngle) * tangentVelocity
+                    );
+                    
+                    this.car.angle = this.swingAngle + (this.car.vel.x > 0 ? 0.1 : -0.1);
+                    this.car.grounded = false;
+                }
+            }
+            
+            release() {
+                if (this.state === 'attached') {
+                    this.state = 'ready';
+                    this.attachPoint = null;
+                    
+                    const boostMultiplier = 1.2;
+                    this.car.vel = this.car.vel.mul(boostMultiplier);
+                    this.car.angle = 0;
+                    
+                    for (let i = 0; i < 5; i++) {
+                        particles.push(new Particle(
+                            this.car.pos.x,
+                            this.car.pos.y,
+                            (Math.random() - 0.5) * 80,
+                            (Math.random() - 0.5) * 80,
+                            '#ffcc00'
+                        ));
+                    }
+                } else if (this.state === 'shooting') {
+                    this.reset();
+                }
+            }
+            
+            reset() {
+                this.state = 'ready';
+                this.attachPoint = null;
+                this.ropeLength = 0;
+            }
+            
+            draw(ctx) {
+                if (this.state === 'ready') return;
+                
+                const startPos = this.car.getHookAttachPoint();
+                const endPos = this.state === 'attached' ? this.attachPoint : this.hookPos;
+                
+                this.drawRope(ctx, startPos, endPos);
+                this.drawHook(ctx, endPos);
+            }
+            
+            drawRope(ctx, start, end) {
+                ctx.strokeStyle = '#ffcc00';
+                ctx.lineWidth = 4;
+                ctx.lineCap = 'round';
+                
+                ctx.beginPath();
+                ctx.moveTo(start.x, start.y);
+                
+                const dx = end.x - start.x;
+                const dy = end.y - start.y;
+                const len = Math.sqrt(dx * dx + dy * dy);
+                const segments = Math.floor(len / 20);
+                
+                for (let i = 1; i <= segments; i++) {
+                    const t = i / segments;
+                    const wave = Math.sin(t * Math.PI * 2 + performance.now() * 0.01) * 2;
+                    ctx.lineTo(
+                        start.x + dx * t + wave * (dy / len),
+                        start.y + dy * t - wave * (dx / len)
+                    );
+                }
+                
+                ctx.stroke();
+                
+                ctx.strokeStyle = 'rgba(255, 255, 200, 0.5)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+            
+            drawHook(ctx, pos) {
+                ctx.save();
+                ctx.translate(pos.x, pos.y);
+                
+                ctx.fillStyle = '#888';
+                ctx.beginPath();
+                ctx.arc(0, 0, 10, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.strokeStyle = '#aaa';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(5, 0, 8, -Math.PI/3, Math.PI/3);
+                ctx.stroke();
+                
+                ctx.beginPath();
+                ctx.arc(-5, 0, 8, Math.PI - Math.PI/3, Math.PI + Math.PI/3);
+                ctx.stroke();
+                
+                if (this.state === 'attached') {
+                    ctx.fillStyle = 'rgba(0, 255, 136, 0.5)';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 15 + Math.sin(performance.now() * 0.01) * 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                
+                ctx.restore();
+            }
+        }
+
+        class Platform {
+            constructor(x, y, width, height, type = 'normal') {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+                this.type = type;
+            }
+            
+            draw(ctx) {
+                ctx.save();
+                
+                if (this.type === 'finish') {
+                    ctx.fillStyle = '#00ff88';
+                    ctx.fillRect(this.x, this.y, this.width, this.height);
+                    
+                    ctx.fillStyle = '#00cc66';
+                    ctx.fillRect(this.x, this.y, this.width, 10);
+                    
+                    const stripeWidth = 20;
+                    for (let i = 0; i < this.width; i += stripeWidth * 2) {
+                        ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+                        ctx.fillRect(this.x + i, this.y + 10, stripeWidth, this.height - 10);
+                    }
+                    
+                    ctx.fillStyle = '#fff';
+                    ctx.font = 'bold 20px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('🏁 终点', this.x + this.width/2, this.y + this.height/2 + 8);
+                    
+                } else if (this.type === 'jump') {
+                    const gradient = ctx.createLinearGradient(this.x, this.y + this.height, this.x, this.y);
+                    gradient.addColorStop(0, '#ff6600');
+                    gradient.addColorStop(1, '#ffaa00');
+                    ctx.fillStyle = gradient;
+                    
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, this.y + this.height);
+                    ctx.lineTo(this.x + this.width/2, this.y);
+                    ctx.lineTo(this.x + this.width, this.y + this.height);
+                    ctx.closePath();
+                    ctx.fill();
+                    
+                    ctx.fillStyle = '#ffcc00';
+                    ctx.font = 'bold 16px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('跳', this.x + this.width/2, this.y + this.height/2 + 5);
+                    
+                } else {
+                    const gradient = ctx.createLinearGradient(this.x, this.y, this.x, this.y + this.height);
+                    gradient.addColorStop(0, '#4a5568');
+                    gradient.addColorStop(0.3, '#2d3748');
+                    gradient.addColorStop(1, '#1a202c');
+                    ctx.fillStyle = gradient;
+                    
+                    this.draw3DPlatform(ctx);
+                    
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+                    for (let i = 0; i < this.width; i += 40) {
+                        ctx.fillRect(this.x + i, this.y + 5, 20, 3);
+                    }
+                }
+                
+                ctx.restore();
+            }
+            
+            draw3DPlatform(ctx) {
+                const depth = 15;
+                
+                ctx.fillStyle = '#2d3748';
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y + this.height);
+                ctx.lineTo(this.x + depth, this.y + this.height + depth);
+                ctx.lineTo(this.x + this.width + depth, this.y + this.height + depth);
+                ctx.lineTo(this.x + this.width, this.y + this.height);
+                ctx.closePath();
+                ctx.fill();
+                
+                ctx.fillStyle = '#4a5568';
+                ctx.beginPath();
+                ctx.moveTo(this.x + this.width, this.y);
+                ctx.lineTo(this.x + this.width + depth, this.y + depth);
+                ctx.lineTo(this.x + this.width + depth, this.y + this.height + depth);
+                ctx.lineTo(this.x + this.width, this.y + this.height);
+                ctx.closePath();
+                ctx.fill();
+                
+                ctx.fillStyle = '#4a5568';
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+                
+                ctx.fillStyle = '#718096';
+                ctx.fillRect(this.x, this.y, this.width, 5);
+            }
+        }
+
+        class HookPoint {
+            constructor(x, y, radius = 25) {
+                this.x = x;
+                this.y = y;
+                this.radius = radius;
+                this.pulsePhase = Math.random() * Math.PI * 2;
+            }
+            
+            draw(ctx) {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                
+                const pulse = Math.sin(performance.now() * 0.003 + this.pulsePhase) * 0.2 + 1;
+                const glowRadius = this.radius * 1.5 * pulse;
+                
+                const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, glowRadius);
+                gradient.addColorStop(0, 'rgba(0, 255, 255, 0.6)');
+                gradient.addColorStop(0.5, 'rgba(0, 255, 255, 0.2)');
+                gradient.addColorStop(1, 'rgba(0, 255, 255, 0)');
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(0, 0, glowRadius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                this.draw3DCube(ctx);
+                
+                ctx.fillStyle = '#00ffff';
+                ctx.font = 'bold 14px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('⬆', 0, this.radius + 20);
+                
+                ctx.restore();
+            }
+            
+            draw3DCube(ctx) {
+                const size = this.radius;
+                const depth = 10;
+                
+                ctx.fillStyle = '#ff6b9d';
+                ctx.beginPath();
+                ctx.moveTo(0, -size);
+                ctx.lineTo(size, -size/2);
+                ctx.lineTo(0, 0);
+                ctx.lineTo(-size, -size/2);
+                ctx.closePath();
+                ctx.fill();
+                
+                ctx.fillStyle = '#ff8fab';
+                ctx.beginPath();
+                ctx.moveTo(0, -size);
+                ctx.lineTo(size, -size/2);
+                ctx.lineTo(size + depth, -size/2 + depth);
+                ctx.lineTo(depth, -size + depth);
+                ctx.closePath();
+                ctx.fill();
+                
+                ctx.fillStyle = '#ff4081';
+                ctx.beginPath();
+                ctx.moveTo(size, -size/2);
+                ctx.lineTo(0, 0);
+                ctx.lineTo(depth, depth);
+                ctx.lineTo(size + depth, -size/2 + depth);
+                ctx.closePath();
+                ctx.fill();
+                
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(0, -size);
+                ctx.lineTo(size, -size/2);
+                ctx.lineTo(0, 0);
+                ctx.lineTo(-size, -size/2);
+                ctx.closePath();
+                ctx.stroke();
+            }
+        }
+
+        class Obstacle {
+            constructor(x, y, width, height, type = 'spike') {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = height;
+                this.type = type;
+            }
+            
+            draw(ctx) {
+                ctx.save();
+                
+                if (this.type === 'spike') {
+                    this.drawSpikes(ctx);
+                } else if (this.type === 'gap') {
+                    ctx.fillStyle = '#0a0a1a';
+                    ctx.fillRect(this.x, this.y, this.width, this.height);
+                    
+                    const gradient = ctx.createLinearGradient(this.x, this.y, this.x, this.y + 50);
+                    gradient.addColorStop(0, 'rgba(255, 0, 0, 0.3)');
+                    gradient.addColorStop(1, 'rgba(255, 0, 0, 0)');
+                    ctx.fillStyle = gradient;
+                    ctx.fillRect(this.x, this.y, this.width, 50);
+                }
+                
+                ctx.restore();
+            }
+            
+            drawSpikes(ctx) {
+                const spikeWidth = 30;
+                const numSpikes = Math.floor(this.width / spikeWidth);
+                
+                for (let i = 0; i < numSpikes; i++) {
+                    const sx = this.x + i * spikeWidth + spikeWidth / 2;
+                    
+                    ctx.fillStyle = '#ff3333';
+                    ctx.beginPath();
+                    ctx.moveTo(sx - spikeWidth/2, this.y + this.height);
+                    ctx.lineTo(sx, this.y);
+                    ctx.lineTo(sx + spikeWidth/2, this.y + this.height);
+                    ctx.closePath();
+                    ctx.fill();
+                    
+                    ctx.fillStyle = '#ff6666';
+                    ctx.beginPath();
+                    ctx.moveTo(sx - 3, this.y + 5);
+                    ctx.lineTo(sx, this.y);
+                    ctx.lineTo(sx + 3, this.y + 5);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+            }
+        }
+
+        class Particle {
+            constructor(x, y, vx, vy, color = '#fff', life = 1) {
+                this.x = x;
+                this.y = y;
+                this.vx = vx;
+                this.vy = vy;
+                this.color = color;
+                this.life = life;
+                this.maxLife = life;
+                this.size = Math.random() * 4 + 2;
+            }
+            
+            update(dt) {
+                this.x += this.vx * dt;
+                this.y += this.vy * dt;
+                this.vy += 200 * dt;
+                this.life -= dt;
+            }
+            
+            draw(ctx) {
+                const alpha = Math.max(0, this.life / this.maxLife);
+                if (alpha <= 0) return;
+                
+                ctx.fillStyle = this.color;
+                ctx.globalAlpha = alpha;
+                ctx.beginPath();
+                const radius = Math.max(0.1, this.size * alpha);
+                ctx.arc(this.x, this.y, radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+            
+            isDead() {
+                return this.life <= 0;
+            }
+        }
+
+        class Background {
+            constructor() {
+                this.clouds = [];
+                this.mountains = [];
+                this.generateClouds();
+                this.generateMountains();
+            }
+            
+            generateClouds() {
+                for (let i = 0; i < 10; i++) {
+                    this.clouds.push({
+                        x: Math.random() * 3000,
+                        y: Math.random() * 200 + 50,
+                        size: Math.random() * 60 + 40,
+                        speed: Math.random() * 20 + 10
+                    });
+                }
+            }
+            
+            generateMountains() {
+                for (let i = 0; i < 15; i++) {
+                    this.mountains.push({
+                        x: i * 200 + Math.random() * 100,
+                        height: Math.random() * 150 + 100,
+                        width: Math.random() * 100 + 150,
+                        layer: Math.floor(Math.random() * 3)
+                    });
+                }
+            }
+            
+            draw(ctx, cameraX) {
+                const skyGradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+                skyGradient.addColorStop(0, '#1a1a2e');
+                skyGradient.addColorStop(0.5, '#16213e');
+                skyGradient.addColorStop(1, '#0f3460');
+                ctx.fillStyle = skyGradient;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                
+                this.drawStars(ctx);
+                this.drawMountainsLayer(ctx, cameraX, 0, '#1a1a3e', 0.1);
+                this.drawMountainsLayer(ctx, cameraX, 1, '#16215e', 0.2);
+                this.drawMountainsLayer(ctx, cameraX, 2, '#0f3480', 0.3);
+                this.drawClouds(ctx, cameraX);
+            }
+            
+            drawStars(ctx) {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                for (let i = 0; i < 50; i++) {
+                    const x = (i * 137 + performance.now() * 0.001) % canvas.width;
+                    const y = (i * 97) % (canvas.height * 0.4);
+                    const size = (i % 3) + 1;
+                    const twinkle = Math.sin(performance.now() * 0.003 + i) * 0.5 + 0.5;
+                    ctx.globalAlpha = twinkle;
+                    ctx.beginPath();
+                    ctx.arc(x, y, size, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.globalAlpha = 1;
+            }
+            
+            drawMountainsLayer(ctx, cameraX, layer, color, parallax) {
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.moveTo(0, canvas.height);
+                
+                const layerMountains = this.mountains.filter(m => m.layer === layer);
+                
+                for (const m of layerMountains) {
+                    const x = m.x - cameraX * parallax;
+                    const screenX = ((x % 3000) + 3000) % 3000 - 500;
+                    
+                    ctx.lineTo(screenX, canvas.height - m.height);
+                    ctx.lineTo(screenX + m.width, canvas.height);
+                }
+                
+                ctx.lineTo(canvas.width, canvas.height);
+                ctx.closePath();
+                ctx.fill();
+            }
+            
+            drawClouds(ctx, cameraX) {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+                
+                for (const cloud of this.clouds) {
+                    const x = cloud.x - cameraX * 0.05 + performance.now() * 0.01 * cloud.speed;
+                    const screenX = ((x % 2000) + 2000) % 2000 - 200;
+                    
+                    this.drawCloudShape(ctx, screenX, cloud.y, cloud.size);
+                }
+            }
+            
+            drawCloudShape(ctx, x, y, size) {
+                ctx.beginPath();
+                ctx.arc(x, y, size * 0.5, 0, Math.PI * 2);
+                ctx.arc(x + size * 0.4, y - size * 0.1, size * 0.4, 0, Math.PI * 2);
+                ctx.arc(x + size * 0.8, y, size * 0.45, 0, Math.PI * 2);
+                ctx.arc(x + size * 0.4, y + size * 0.2, size * 0.35, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        const levels = [
+            {
+                name: '新手教程',
+                desc: '学习基本控制，到达终点线。尝试使用钩锁抓住空中的粉色方块！',
+                platforms: [
+                    { x: 0, y: 550, width: 300, height: 50, type: 'normal' },
+                    { x: 400, y: 550, width: 200, height: 50, type: 'normal' },
+                    { x: 350, y: 480, width: 80, height: 70, type: 'jump' },
+                    { x: 800, y: 550, width: 200, height: 50, type: 'normal' },
+                    { x: 1100, y: 550, width: 250, height: 50, type: 'finish' }
+                ],
+                hookPoints: [
+                    { x: 600, y: 300, radius: 25 },
+                    { x: 950, y: 350, radius: 25 }
+                ],
+                obstacles: [],
+                startPos: { x: 100, y: 500 }
+            },
+            {
+                name: '深渊跨越',
+                desc: '深不见底的峡谷！你必须完美地使用钩锁才能跨越。',
+                platforms: [
+                    { x: 0, y: 550, width: 250, height: 50, type: 'normal' },
+                    { x: 200, y: 480, width: 80, height: 70, type: 'jump' },
+                    { x: 900, y: 550, width: 200, height: 50, type: 'normal' },
+                    { x: 1250, y: 550, width: 250, height: 50, type: 'finish' }
+                ],
+                hookPoints: [
+                    { x: 450, y: 250, radius: 25 },
+                    { x: 700, y: 280, radius: 25 },
+                    { x: 1050, y: 320, radius: 25 }
+                ],
+                obstacles: [
+                    { x: 250, y: 600, width: 650, height: 200, type: 'gap' }
+                ],
+                startPos: { x: 100, y: 500 }
+            },
+            {
+                name: '尖刺陷阱',
+                desc: '小心地面上的尖刺！跳跃和钩锁是你唯一的生存之道。',
+                platforms: [
+                    { x: 0, y: 550, width: 200, height: 50, type: 'normal' },
+                    { x: 150, y: 480, width: 80, height: 70, type: 'jump' },
+                    { x: 500, y: 500, width: 150, height: 100, type: 'normal' },
+                    { x: 850, y: 450, width: 120, height: 150, type: 'normal' },
+                    { x: 1150, y: 550, width: 250, height: 50, type: 'finish' }
+                ],
+                hookPoints: [
+                    { x: 350, y: 280, radius: 25 },
+                    { x: 680, y: 250, radius: 25 },
+                    { x: 1000, y: 300, radius: 25 }
+                ],
+                obstacles: [
+                    { x: 200, y: 520, width: 300, height: 30, type: 'spike' },
+                    { x: 650, y: 520, width: 200, height: 30, type: 'spike' }
+                ],
+                startPos: { x: 80, y: 500 }
+            },
+            {
+                name: '空中走廊',
+                desc: '平台之间相距甚远！你需要连续使用钩锁才能通过。',
+                platforms: [
+                    { x: 0, y: 550, width: 180, height: 50, type: 'normal' },
+                    { x: 120, y: 470, width: 80, height: 80, type: 'jump' },
+                    { x: 450, y: 480, width: 100, height: 20, type: 'normal' },
+                    { x: 800, y: 420, width: 100, height: 20, type: 'normal' },
+                    { x: 1150, y: 380, width: 100, height: 20, type: 'normal' },
+                    { x: 1400, y: 550, width: 250, height: 50, type: 'finish' }
+                ],
+                hookPoints: [
+                    { x: 300, y: 250, radius: 25 },
+                    { x: 620, y: 220, radius: 25 },
+                    { x: 980, y: 200, radius: 25 },
+                    { x: 1300, y: 280, radius: 25 }
+                ],
+                obstacles: [
+                    { x: 180, y: 600, width: 1220, height: 200, type: 'gap' }
+                ],
+                startPos: { x: 80, y: 500 }
+            },
+            {
+                name: '终极挑战',
+                desc: '结合所有技巧！完美的时机和精准的钩锁是通关的关键。',
+                platforms: [
+                    { x: 0, y: 550, width: 150, height: 50, type: 'normal' },
+                    { x: 100, y: 470, width: 70, height: 80, type: 'jump' },
+                    { x: 350, y: 520, width: 80, height: 30, type: 'normal' },
+                    { x: 600, y: 480, width: 100, height: 70, type: 'normal' },
+                    { x: 550, y: 410, width: 70, height: 70, type: 'jump' },
+                    { x: 950, y: 450, width: 80, height: 100, type: 'normal' },
+                    { x: 1200, y: 400, width: 80, height: 150, type: 'normal' },
+                    { x: 1500, y: 550, width: 250, height: 50, type: 'finish' }
+                ],
+                hookPoints: [
+                    { x: 250, y: 280, radius: 25 },
+                    { x: 480, y: 250, radius: 25 },
+                    { x: 780, y: 200, radius: 25 },
+                    { x: 1100, y: 220, radius: 25 },
+                    { x: 1380, y: 280, radius: 25 }
+                ],
+                obstacles: [
+                    { x: 150, y: 520, width: 200, height: 30, type: 'spike' },
+                    { x: 430, y: 520, width: 170, height: 30, type: 'spike' },
+                    { x: 700, y: 600, width: 800, height: 200, type: 'gap' },
+                    { x: 1030, y: 520, width: 170, height: 30, type: 'spike' }
+                ],
+                startPos: { x: 60, y: 500 }
+            }
+        ];
+
+        class Game {
+            constructor() {
+                this.keys = {};
+                this.mouse = { x: 0, y: 0, worldX: 0, worldY: 0 };
+                this.background = new Background();
+                this.lastTime = 0;
+                
+                this.setupEventListeners();
+                this.loadLevel(currentLevel);
+            }
+            
+            setupEventListeners() {
+                window.addEventListener('keydown', (e) => {
+                    this.keys[e.code] = true;
+                    
+                    if (e.code === 'Space') {
+                        e.preventDefault();
+                        if (this.car) this.car.jump();
+                    }
+                });
+                
+                window.addEventListener('keyup', (e) => {
+                    this.keys[e.code] = false;
+                });
+                
+                canvas.addEventListener('mousemove', (e) => {
+                    const rect = canvas.getBoundingClientRect();
+                    this.mouse.x = e.clientX - rect.left;
+                    this.mouse.y = e.clientY - rect.top;
+                    this.mouse.worldX = this.mouse.x + camera.x;
+                    this.mouse.worldY = this.mouse.y + camera.y;
+                });
+                
+                canvas.addEventListener('mousedown', (e) => {
+                    if (gameState !== 'playing') return;
+                    
+                    if (e.button === 0) {
+                        this.hook.shoot(this.mouse.worldX, this.mouse.worldY, this.hookPoints);
+                    }
+                });
+                
+                canvas.addEventListener('mouseup', (e) => {
+                    if (e.button === 0 && this.hook) {
+                        this.hook.release();
+                    }
+                });
+                
+                startBtn.addEventListener('click', () => {
+                    this.startGame();
+                });
+            }
+            
+            loadLevel(levelNum) {
+                const level = levels[levelNum - 1];
+                
+                this.platforms = level.platforms.map(p => 
+                    new Platform(p.x, p.y, p.width, p.height, p.type)
+                );
+                
+                this.hookPoints = level.hookPoints.map(h =>
+                    new HookPoint(h.x, h.y, h.radius)
+                );
+                
+                this.obstacles = level.obstacles.map(o =>
+                    new Obstacle(o.x, o.y, o.width, o.height, o.type)
+                );
+                
+                this.car = new Car(level.startPos.x, level.startPos.y);
+                this.hook = new GrapplingHook(this.car);
+                
+                camera = { x: 0, y: 0 };
+                particles = [];
+                
+                levelDisplay.textContent = levelNum;
+                levelTitle.textContent = `第 ${levelNum} 关: ${level.name}`;
+                levelDesc.textContent = level.desc;
+            }
+            
+            startGame() {
+                overlay.classList.add('hidden');
+                gameState = 'playing';
+                this.loadLevel(currentLevel);
+            }
+            
+            showWin() {
+                gameState = 'win';
+                overlay.classList.remove('hidden');
+                
+                if (currentLevel >= levels.length) {
+                    levelTitle.textContent = '🎉 恭喜通关！';
+                    levelDesc.textContent = '你已经完成了所有关卡！你是真正的钩锁赛车大师！';
+                    startBtn.textContent = '重新开始';
+                    currentLevel = 1;
+                } else {
+                    levelTitle.textContent = '✨ 关卡完成！';
+                    levelDesc.textContent = `准备好进入第 ${currentLevel + 1} 关了吗？`;
+                    startBtn.textContent = '下一关';
+                    currentLevel++;
+                }
+            }
+            
+            showLose() {
+                gameState = 'lose';
+                overlay.classList.remove('hidden');
+                levelTitle.textContent = '💥 游戏结束';
+                levelDesc.textContent = '不要气馁，再试一次！';
+                startBtn.textContent = '重新开始';
+            }
+            
+            update(dt) {
+                if (gameState !== 'playing') return;
+                
+                const gravity = 1200;
+                
+                this.car.update(dt, this.keys);
+                this.hook.update(dt, this.hookPoints, gravity);
+                
+                if (this.hook.state === 'ready') {
+                    this.car.vel.y += gravity * dt;
+                }
+                
+                this.checkCollisions();
+                this.updateCamera();
+                this.updateHookIndicator();
+                
+                particles.forEach(p => p.update(dt));
+                particles = particles.filter(p => !p.isDead());
+                
+                if (this.car.pos.y > 900) {
+                    this.showLose();
+                }
+                
+                speedDisplay.textContent = Math.abs(Math.round(this.car.vel.x * 0.36));
+            }
+            
+            checkCollisions() {
+                for (const platform of this.platforms) {
+                    if (this.checkPlatformCollision(platform)) {
+                        if (platform.type === 'finish') {
+                            this.showWin();
+                            return;
+                        }
+                        
+                        if (this.hook.state === 'attached') {
+                            this.hook.release();
+                        }
+                    }
+                }
+                
+                for (const obstacle of this.obstacles) {
+                    if (obstacle.type === 'spike' && this.checkSpikeCollision(obstacle)) {
+                        this.showLose();
+                        return;
+                    }
+                }
+            }
+            
+            checkPlatformCollision(platform) {
+                const carLeft = this.car.pos.x - this.car.width / 2;
+                const carRight = this.car.pos.x + this.car.width / 2;
+                const carBottom = this.car.pos.y + this.car.height / 2;
+                
+                if (platform.type === 'jump') {
+                    const jumpCenterX = platform.x + platform.width / 2;
+                    const jumpTopY = platform.y;
+                    
+                    if (carRight > platform.x && carLeft < platform.x + platform.width) {
+                        if (this.car.vel.y > 0 && carBottom >= jumpTopY - 10) {
+                            this.car.pos.y = jumpTopY - this.car.height / 2 - 5;
+                            this.car.vel.y = -700;
+                            this.car.grounded = false;
+                            this.car.angle = 0;
+                            
+                            for (let i = 0; i < 10; i++) {
+                                particles.push(new Particle(
+                                    this.car.pos.x + (Math.random() - 0.5) * 40,
+                                    this.car.pos.y + this.car.height / 2,
+                                    (Math.random() - 0.5) * 150,
+                                    Math.random() * -100,
+                                    '#ffaa00'
+                                ));
+                            }
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                
+                const platTop = platform.y;
+                
+                if (carRight > platform.x && carLeft < platform.x + platform.width) {
+                    if (this.car.vel.y >= 0 && carBottom >= platTop && carBottom <= platTop + 30) {
+                        this.car.pos.y = platTop - this.car.height / 2;
+                        this.car.vel.y = 0;
+                        this.car.grounded = true;
+                        this.car.angle = 0;
+                        return true;
+                    }
+                }
+                
+                return false;
+            }
+            
+            checkSpikeCollision(obstacle) {
+                const carLeft = this.car.pos.x - this.car.width / 2;
+                const carRight = this.car.pos.x + this.car.width / 2;
+                const carBottom = this.car.pos.y + this.car.height / 2;
+                
+                return carRight > obstacle.x && 
+                       carLeft < obstacle.x + obstacle.width &&
+                       carBottom > obstacle.y;
+            }
+            
+            updateCamera() {
+                const targetX = this.car.pos.x - canvas.width / 3;
+                const targetY = this.car.pos.y - canvas.height / 2;
+                
+                camera.x += (targetX - camera.x) * 0.08;
+                camera.y += (targetY - camera.y) * 0.05;
+                
+                if (camera.x < 0) camera.x = 0;
+                if (camera.y > 0) camera.y = 0;
+            }
+            
+            updateHookIndicator() {
+                if (this.hook.state === 'ready') {
+                    hookIndicator.classList.add('active');
+                    hookIndicator.textContent = '钩锁就绪 - 点击发射';
+                } else if (this.hook.state === 'shooting') {
+                    hookIndicator.textContent = '发射中...';
+                } else if (this.hook.state === 'attached') {
+                    hookIndicator.textContent = '已连接 - 松开发射';
+                }
+            }
+            
+            draw() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                
+                this.background.draw(ctx, camera.x);
+                
+                ctx.save();
+                ctx.translate(-camera.x, -camera.y);
+                
+                for (const obstacle of this.obstacles) {
+                    obstacle.draw(ctx);
+                }
+                
+                for (const platform of this.platforms) {
+                    platform.draw(ctx);
+                }
+                
+                for (const hookPoint of this.hookPoints) {
+                    hookPoint.draw(ctx);
+                }
+                
+                for (const particle of particles) {
+                    particle.draw(ctx);
+                }
+                
+                if (this.hook) {
+                    this.hook.draw(ctx);
+                }
+                
+                if (this.car) {
+                    this.car.draw(ctx);
+                }
+                
+                if (gameState === 'playing' && this.hook.state === 'ready') {
+                    this.drawAimLine();
+                }
+                
+                ctx.restore();
+            }
+            
+            drawAimLine() {
+                const startPos = this.car.getHookAttachPoint();
+                const targetX = this.mouse.worldX;
+                const targetY = this.mouse.worldY;
+                
+                ctx.strokeStyle = 'rgba(0, 255, 255, 0.3)';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([10, 10]);
+                ctx.beginPath();
+                ctx.moveTo(startPos.x, startPos.y);
+                ctx.lineTo(targetX, targetY);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                
+                let closestPoint = null;
+                let closestDist = Infinity;
+                
+                for (const hp of this.hookPoints) {
+                    const dist = new Vector2(hp.x - targetX, hp.y - targetY).length();
+                    if (dist < closestDist) {
+                        closestDist = dist;
+                        closestPoint = hp;
+                    }
+                }
+                
+                if (closestPoint && closestDist < 100) {
+                    ctx.strokeStyle = 'rgba(0, 255, 136, 0.5)';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.arc(closestPoint.x, closestPoint.y, closestPoint.radius + 10, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            }
+            
+            gameLoop(timestamp) {
+                const dt = Math.min((timestamp - this.lastTime) / 1000, 0.05);
+                this.lastTime = timestamp;
+                
+                this.update(dt);
+                this.draw();
+                
+                requestAnimationFrame((t) => this.gameLoop(t));
+            }
+            
+            start() {
+                this.lastTime = performance.now();
+                requestAnimationFrame((t) => this.gameLoop(t));
+            }
+        }
+
+        const game = new Game();
+        game.start();
+    </script>
+</body>
+</html>
