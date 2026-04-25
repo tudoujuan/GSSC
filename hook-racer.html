@@ -897,11 +897,14 @@
             }
             
             draw(ctx) {
-                const alpha = this.life / this.maxLife;
+                const alpha = Math.max(0, this.life / this.maxLife);
+                if (alpha <= 0) return;
+                
                 ctx.fillStyle = this.color;
                 ctx.globalAlpha = alpha;
                 ctx.beginPath();
-                ctx.arc(this.x, this.y, this.size * alpha, 0, Math.PI * 2);
+                const radius = Math.max(0.1, this.size * alpha);
+                ctx.arc(this.x, this.y, radius, 0, Math.PI * 2);
                 ctx.fill();
                 ctx.globalAlpha = 1;
             }
@@ -1247,8 +1250,8 @@
                 this.updateCamera();
                 this.updateHookIndicator();
                 
-                particles = particles.filter(p => !p.isDead());
                 particles.forEach(p => p.update(dt));
+                particles = particles.filter(p => !p.isDead());
                 
                 if (this.car.pos.y > 900) {
                     this.showLose();
