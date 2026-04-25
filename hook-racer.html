@@ -451,21 +451,108 @@
                 this.state = 'ready';
                 this.attachPoint = null;
                 this.ropeLength = 0;
-                this.maxRopeLength = 350;
-                this.shootSpeed = 1200;
+                this.maxRopeLength = 700;
+                this.shootSpeed = 1500;
                 this.hookPos = new Vector2(0, 0);
+                this.prevHookPos = new Vector2(0, 0);
                 this.hookVel = new Vector2(0, 0);
                 this.swingAngle = 0;
                 this.swingVelocity = 0;
-                this.swingDamping = 0.995;
-                this.gravityScale = 1.5;
+                this.swingDamping = 0.997;
+                this.gravityScale = 1.2;
+                this.targetHookPoint = null;
+            }
+            
+            static findNearestHookPoint(startPos, targetX, targetY, hookPoints, maxRange) {
+                const clickDir = new Vector2(targetX - startPos.x, targetY - startPos.y).normalize();
+                let nearest = null;
+                let bestScore = Infinity;
+                
+                for (const point of hookPoints) {
+                    const toPoint = new Vector2(point.x - startPos.x, point.y - startPos.y);
+                    const dist = toPoint.length();
+                    
+                    if (dist > maxRange + 100) continue;
+                    
+                    const toPointDir = toPoint.normalize();
+                    const dot = clickDir.dot(toPointDir);
+                    
+                    const angleThreshold = 0.7;
+                    if (dot > angleThreshold) {
+                        const score = dist * (1 - dot);
+                        if (score < bestScore) {
+                            bestScore = score;
+                            nearest = point;
+                        }
+                    }
+                    
+                    const directDist = new Vector2(point.x - targetX, point.y - targetY).length();
+                    if (directDist < 80 && dist < maxRange + 100) {
+                        const directScore = directDist * 0.5 + dist * 0.1;
+                        if (directScore < bestScore) {
+                            bestScore = directScore;
+                            nearest = point;
+                        }
+                    }
+                }
+                
+                return nearest;
+            }
+            
+            static lineCircleIntersect(lineStart, lineEnd, circleCenter, radius) {
+                const d = lineEnd.sub(lineStart);
+                const f = lineStart.sub(circleCenter);
+                
+                const a = d.dot(d);
+                const b = 2 * f.dot(d);
+                const c = f.dot(f) - radius * radius;
+                
+                let discriminant = b * b - 4 * a * c;
+                if (discriminant < 0) return null;
+                
+                discriminant = Math.sqrt(discriminant);
+                const t1 = (-b - discriminant) / (2 * a);
+                const t2 = (-b + discriminant) / (2 * a);
+                
+                if (t1 >= 0 && t1 <= 1) {
+                    return {
+                        t: t1,
+                        point: lineStart.add(d.mul(t1))
+                    };
+                }
+                if (t2 >= 0 && t2 <= 1) {
+                    return {
+                        t: t2,
+                        point: lineStart.add(d.mul(t2))
+                    };
+                }
+                return null;
             }
             
             shoot(targetX, targetY, hookPoints) {
                 if (this.state !== 'ready') return;
                 
                 const startPos = this.car.getHookAttachPoint();
-                const direction = new Vector2(targetX - startPos.x, targetY - startPos.y);
+                
+                const nearestPoint = GrapplingHook.findNearestHookPoint(
+                    startPos, targetX, targetY, hookPoints, this.maxRopeLength
+                );
+                
+                let finalTargetX = targetX;
+                let finalTargetY = targetY;
+                
+                if (nearestPoint) {
+                    const toPoint = new Vector2(nearestPoint.x - startPos.x, nearestPoint.y - startPos.y);
+                    const dist = toPoint.length();
+                    
+                    if (dist <= this.maxRopeLength + 50) {
+                        finalTargetX = nearestPoint.x;
+                        finalTargetY = nearestPoint.y;
+                        this.targetHookPoint = nearestPoint;
+                    }
+                }
+                
+                const direction = new Vector2(finalTargetX - startPos.x, finalTargetY - startPos.y);
                 const len = direction.length();
                 
                 if (len === 0) return;
@@ -473,15 +560,16 @@
                 const normalizedDir = direction.normalize();
                 
                 this.hookPos = startPos.clone();
+                this.prevHookPos = startPos.clone();
                 this.hookVel = normalizedDir.mul(this.shootSpeed);
                 this.state = 'shooting';
                 
-                for (let i = 0; i < 3; i++) {
+                for (let i = 0; i < 5; i++) {
                     particles.push(new Particle(
                         startPos.x,
                         startPos.y,
-                        (Math.random() - 0.5) * 50,
-                        (Math.random() - 0.5) * 50,
+                        (Math.random() - 0.5) * 80,
+                        (Math.random() - 0.5) * 80,
                         '#00ffff'
                     ));
                 }
@@ -489,6 +577,7 @@
             
             update(dt, hookPoints, gravity) {
                 if (this.state === 'shooting') {
+                    this.prevHookPos = this.hookPos.clone();
                     this.hookPos = this.hookPos.add(this.hookVel.mul(dt));
                     
                     const startPos = this.car.getHookAttachPoint();
@@ -500,29 +589,21 @@
                     }
                     
                     for (const point of hookPoints) {
+                        const intersect = GrapplingHook.lineCircleIntersect(
+                            this.prevHookPos,
+                            this.hookPos,
+                            new Vector2(point.x, point.y),
+                            point.radius + 20
+                        );
+                        
+                        if (intersect) {
+                            this.attachToPoint(point);
+                            return;
+                        }
+                        
                         const dist = this.hookPos.sub(new Vector2(point.x, point.y)).length();
-                        if (dist < point.radius + 15) {
-                            this.attachPoint = new Vector2(point.x, point.y);
-                            this.ropeLength = this.car.pos.sub(this.attachPoint).length();
-                            this.state = 'attached';
-                            
-                            const toCar = this.car.pos.sub(this.attachPoint);
-                            this.swingAngle = Math.atan2(toCar.x, -toCar.y);
-                            
-                            const velDir = this.car.vel.normalize();
-                            const tangentDir = new Vector2(Math.cos(this.swingAngle), Math.sin(this.swingAngle));
-                            const dotProduct = this.car.vel.dot(tangentDir);
-                            this.swingVelocity = dotProduct / this.ropeLength;
-                            
-                            for (let i = 0; i < 8; i++) {
-                                particles.push(new Particle(
-                                    point.x,
-                                    point.y,
-                                    (Math.random() - 0.5) * 100,
-                                    (Math.random() - 0.5) * 100,
-                                    '#00ff88'
-                                ));
-                            }
+                        if (dist < point.radius + 25) {
+                            this.attachToPoint(point);
                             return;
                         }
                     }
@@ -539,7 +620,6 @@
                         this.attachPoint.y + Math.cos(this.swingAngle) * this.ropeLength
                     );
                     
-                    const oldCarPos = this.car.pos.clone();
                     this.car.pos = newCarPos;
                     
                     const tangentVelocity = this.swingVelocity * this.ropeLength;
@@ -548,26 +628,57 @@
                         -Math.sin(this.swingAngle) * tangentVelocity
                     );
                     
-                    this.car.angle = this.swingAngle + (this.car.vel.x > 0 ? 0.1 : -0.1);
+                    this.car.angle = this.swingAngle * 0.8;
                     this.car.grounded = false;
                 }
+            }
+            
+            attachToPoint(point) {
+                this.attachPoint = new Vector2(point.x, point.y);
+                this.ropeLength = this.car.pos.sub(this.attachPoint).length();
+                this.state = 'attached';
+                
+                const toCar = this.car.pos.sub(this.attachPoint);
+                this.swingAngle = Math.atan2(toCar.x, -toCar.y);
+                
+                const tangentDir = new Vector2(Math.cos(this.swingAngle), Math.sin(this.swingAngle));
+                const dotProduct = this.car.vel.dot(tangentDir);
+                this.swingVelocity = dotProduct / this.ropeLength;
+                
+                for (let i = 0; i < 12; i++) {
+                    particles.push(new Particle(
+                        point.x,
+                        point.y,
+                        (Math.random() - 0.5) * 150,
+                        (Math.random() - 0.5) * 150,
+                        '#00ff88'
+                    ));
+                }
+                
+                this.targetHookPoint = null;
             }
             
             release() {
                 if (this.state === 'attached') {
                     this.state = 'ready';
                     this.attachPoint = null;
+                    this.targetHookPoint = null;
                     
-                    const boostMultiplier = 1.2;
+                    const boostMultiplier = 1.15;
                     this.car.vel = this.car.vel.mul(boostMultiplier);
+                    
+                    if (this.car.vel.y > 0) {
+                        this.car.vel.y *= 0.5;
+                    }
+                    
                     this.car.angle = 0;
                     
-                    for (let i = 0; i < 5; i++) {
+                    for (let i = 0; i < 8; i++) {
                         particles.push(new Particle(
                             this.car.pos.x,
                             this.car.pos.y,
-                            (Math.random() - 0.5) * 80,
-                            (Math.random() - 0.5) * 80,
+                            (Math.random() - 0.5) * 120,
+                            (Math.random() - 0.5) * 120,
                             '#ffcc00'
                         ));
                     }
@@ -579,6 +690,7 @@
             reset() {
                 this.state = 'ready';
                 this.attachPoint = null;
+                this.targetHookPoint = null;
                 this.ropeLength = 0;
             }
             
@@ -1404,32 +1516,67 @@
                 const targetX = this.mouse.worldX;
                 const targetY = this.mouse.worldY;
                 
-                ctx.strokeStyle = 'rgba(0, 255, 255, 0.3)';
-                ctx.lineWidth = 2;
-                ctx.setLineDash([10, 10]);
-                ctx.beginPath();
-                ctx.moveTo(startPos.x, startPos.y);
-                ctx.lineTo(targetX, targetY);
-                ctx.stroke();
-                ctx.setLineDash([]);
+                const autoTarget = GrapplingHook.findNearestHookPoint(
+                    startPos, targetX, targetY, this.hookPoints, this.hook.maxRopeLength
+                );
                 
-                let closestPoint = null;
-                let closestDist = Infinity;
+                let finalTargetX = targetX;
+                let finalTargetY = targetY;
+                let isAutoTarget = false;
                 
-                for (const hp of this.hookPoints) {
-                    const dist = new Vector2(hp.x - targetX, hp.y - targetY).length();
-                    if (dist < closestDist) {
-                        closestDist = dist;
-                        closestPoint = hp;
+                if (autoTarget) {
+                    const toPoint = new Vector2(autoTarget.x - startPos.x, autoTarget.y - startPos.y);
+                    const dist = toPoint.length();
+                    if (dist <= this.hook.maxRopeLength + 50) {
+                        finalTargetX = autoTarget.x;
+                        finalTargetY = autoTarget.y;
+                        isAutoTarget = true;
                     }
                 }
                 
-                if (closestPoint && closestDist < 100) {
-                    ctx.strokeStyle = 'rgba(0, 255, 136, 0.5)';
-                    ctx.lineWidth = 3;
+                ctx.strokeStyle = isAutoTarget ? 'rgba(0, 255, 136, 0.6)' : 'rgba(0, 255, 255, 0.3)';
+                ctx.lineWidth = isAutoTarget ? 3 : 2;
+                ctx.setLineDash([10, 10]);
+                ctx.beginPath();
+                ctx.moveTo(startPos.x, startPos.y);
+                ctx.lineTo(finalTargetX, finalTargetY);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                
+                if (isAutoTarget) {
+                    ctx.strokeStyle = 'rgba(0, 255, 136, 0.8)';
+                    ctx.lineWidth = 4;
                     ctx.beginPath();
-                    ctx.arc(closestPoint.x, closestPoint.y, closestPoint.radius + 10, 0, Math.PI * 2);
+                    ctx.arc(autoTarget.x, autoTarget.y, autoTarget.radius + 15, 0, Math.PI * 2);
                     ctx.stroke();
+                    
+                    ctx.fillStyle = 'rgba(0, 255, 136, 0.2)';
+                    ctx.beginPath();
+                    ctx.arc(autoTarget.x, autoTarget.y, autoTarget.radius + 15, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                
+                const toTarget = new Vector2(finalTargetX - startPos.x, finalTargetY - startPos.y);
+                const dist = toTarget.length();
+                
+                if (dist > this.hook.maxRopeLength) {
+                    const ratio = this.hook.maxRopeLength / dist;
+                    const maxReachX = startPos.x + toTarget.x * ratio;
+                    const maxReachY = startPos.y + toTarget.y * ratio;
+                    
+                    ctx.strokeStyle = 'rgba(255, 100, 100, 0.5)';
+                    ctx.lineWidth = 2;
+                    ctx.setLineDash([5, 5]);
+                    ctx.beginPath();
+                    ctx.moveTo(maxReachX, maxReachY);
+                    ctx.lineTo(finalTargetX, finalTargetY);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                    
+                    ctx.fillStyle = 'rgba(255, 100, 100, 0.8)';
+                    ctx.beginPath();
+                    ctx.arc(maxReachX, maxReachY, 6, 0, Math.PI * 2);
+                    ctx.fill();
                 }
             }
             
